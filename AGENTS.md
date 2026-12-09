@@ -17,8 +17,7 @@ API FastAPI + pantalla Streamlit + base SQLite, gestionado con Poetry (`package-
 - `app/` — API FastAPI (monolito modular): `main.py`, `catalogo.py`, `pedidos.py` y `clientes.py` (un router por contexto), `modelos.py` (contratos Pydantic), `db.py` (conexión).
 - `ui/` — pantalla Streamlit; solo llama a la API, nunca abre la base.
 - `tests/` — pruebas con pytest; usan una base temporal (`CAFE_DB`).
-- `scripts/` — utilidades de soporte (`crear_db.py`).
-- `db/` — esquema de la base de datos SQLite (`schema.sql`).
+- `scripts/` — utilidades (`crear_db.py`, MCP); `db/` — esquema SQLite (`schema.sql`); `mcp_servers/` — servidores MCP.
 - `docs/adr/` — decisiones de arquitectura (ADR), numeradas.
 - `docs/` — arquitectura, diagramas y bitácora.
 
@@ -36,5 +35,6 @@ API FastAPI + pantalla Streamlit + base SQLite, gestionado con Poetry (`package-
 
 ## 6. Herramientas MCP
 - cafe-archivos: lista, lee, cuenta líneas y busca texto (sin .env/.git/data); resource `adr://lista`; solo escribe notas nuevas en `docs/notas/` (`guardar_nota`).
-- Probar sin agente: `poetry run python scripts/probar_mcp.py mcp_servers/fs_server.py`
+- cafe-db: consultas SELECT (máx. 50 filas), esquema en `esquema://cafe`, crear_pedido vía API (requiere uvicorn). Todo queda en `logs/auditoria.jsonl`.
+- Probar sin agente: `poetry run python scripts/probar_mcp.py mcp_servers/<servidor>.py`
 - Regenerar configuración: `poetry run python scripts/configurar_mcp.py`
