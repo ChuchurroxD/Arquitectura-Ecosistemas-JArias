@@ -96,3 +96,16 @@
   1. En la pantalla de aprobación del servidor MCP, la opción seleccionada por defecto era «Continue without using this MCP server»; si pulsaba Enter lo rechazaba. Elegí «Use this MCP server» (solo este servidor, no los futuros).
   2. Abrí `http://127.0.0.1:8765` en el navegador y obtuve 404. Un servidor MCP no es una página web: solo responde en `/mcp` a un cliente MCP. Lo probé con `probar_mcp.py` contra esa URL.
 - Qué corregí de lo que propuso el agente: no tuve que corregir el resultado. Le pedí explícitamente que usara `cafe-archivos` en lugar de sus herramientas propias de lectura, y comprobé en la interfaz que las 3 llamadas fueron a `cafe-archivos` y que `.env` fue bloqueado por el servidor.
+
+### Sesión 3 · Aplica (banco de ejercicios)
+- **3.1 `contar_lineas(ruta)`:** reutiliza `_ruta_segura` y el límite de tamaño. `contar_lineas ruta=AGENTS.md` → 40; con `.env` → «Acceso denegado».
+- **3.2 MCP Inspector:** `poetry run mcp dev mcp_servers/fs_server.py` falló con «Connection closed»: `mcp dev` lanza el servidor con `uv run --with mcp==2.3.0 mcp run …`, y `uv` intenta instalar el proyecto como paquete, lo que falla con `package-mode = false` (`poetry.core.masonry.api.build_editable failed`). Lo resolví abriendo el Inspector con el Python del `.venv`: `npx @modelcontextprotocol/inspector .venv/bin/python mcp_servers/fs_server.py`. Conectó por STDIO (protocolo MCP 2025-11-25) y en la pestaña Protocol se ven los mensajes JSON-RPC cliente → servidor: `initialize`, `tools/list`, `prompts/list` y `resources/templates/list`.
+
+  ![MCP Inspector conectado a cafe-archivos](img/s3-06-inspector.png)
+
+- **3.3 `buscar_texto(patron)`:** busca sin distinguir mayúsculas en `.py` y `.md`, devuelve `ruta:línea: texto` y corta en 30. Usa `os.walk` podando las carpetas bloqueadas, así nunca entra en `.env`, `.git`, `.venv` ni `data/`.
+- **3.4 Pruebas de seguridad:** `tests/test_fs_server.py` verifica que se bloquean `../x`, `docs/../../x`, `/etc/passwd`, `.env`, `.git/config` y `data/cafe.db`, y que `AGENTS.md` se permite. También prueba las herramientas nuevas sobre una carpeta temporal.
+- **3.5 Resource `adr://lista`:** devuelve los nombres de las ADR. Tool vs resource: una tool la decide llamar el modelo y acepta parámetros (`listar_archivos("docs/adr")`); un resource es un dato de solo lectura con URI fija que adjunta el usuario o la aplicación (en Claude Code, con `@`). Conviene un resource para contexto estable que el usuario quiere aportar; una tool para consultas que el agente decide hacer y que cambian según los argumentos.
+- **3.6 Anotaciones y escritura:** las 4 herramientas de lectura llevan `read_only_hint=True`. `guardar_nota(nombre, texto)` escribe solo en `docs/notas/`, valida el nombre con `^[a-z0-9-]{1,40}$`, limita a 5 000 caracteres, no sobrescribe notas existentes y está marcada como no destructiva (`destructive_hint=False`).
+- Resultado: `poetry run pytest -q` → 56 passed; `ruff check` sin errores.
+
