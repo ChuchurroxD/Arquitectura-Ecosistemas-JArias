@@ -33,3 +33,8 @@ API FastAPI + pantalla Streamlit + base SQLite, gestionado con Poetry (`package-
 
 ## 5. No tocar
 - `.venv/`, `poetry.lock` (solo vía Poetry), `.env`, `data/`.
+
+## 6. Herramientas MCP
+- cafe-archivos: lee archivos del proyecto (solo lectura, sin .env/.git/data).
+- Probar sin agente: `poetry run python scripts/probar_mcp.py mcp_servers/fs_server.py`
+- Regenerar configuración: `poetry run python scripts/configurar_mcp.py`

@@ -67,3 +67,25 @@
   - Agregué `idx_pedidos_estado` en `db/schema.sql`. Después: `SEARCH pedidos USING INDEX idx_pedidos_estado (estado=?)`.
 - **2.6 Microservicio de catálogo:** no aplicado.
 - Resultado: `poetry run pytest -q` → 22 passed (7 del curso + 15 de los ejercicios); `ruff check` sin errores.
+
+## Sesión 3 · 2026-12-09
+- Captura: `probar_mcp.py` con los bloqueos de `fs_server.py` → `../../secreto.txt` da «Acceso denegado: está fuera del proyecto» y `.env` da «Acceso denegado: es una carpeta o archivo protegido». El servidor escribe sus logs en stderr (línea `INFO:`), nunca en stdout.
+
+  ![Bloqueo de ruta fuera del proyecto](img/s3-01-bloqueo-ruta.png)
+
+  ![Bloqueo de .env](img/s3-02-bloqueo-env.png)
+
+- Captura: `/mcp` mostrando `cafe-archivos` conectado → aprobado con «Use this MCP server» (solo este servidor, no los futuros). Aparece en «Project MCPs» (`.mcp.json`) con ✔ y 2 tools.
+
+  ![cafe-archivos conectado en /mcp](img/s3-03-mcp-conectado.png)
+
+- Captura: el agente resumiendo la ADR-0001 con la herramienta → Claude Code llamó 3 veces a `cafe-archivos` (`listar_archivos` de `docs/adr`, `leer_archivo` de la ADR-0001 y `leer_archivo` de `.env`). Resumió la ADR y la lectura de `.env` falló con «Acceso denegado»: el bloqueo lo aplica el servidor, no depende de que el agente obedezca AGENTS.md.
+
+  ![Agente usando cafe-archivos](img/s3-04-agente-adr.png)
+
+- Captura: el mismo servidor en modo HTTP (`fs_server.py --http` en 127.0.0.1:8765) → `probar_mcp.py http://127.0.0.1:8765/mcp leer_archivo ruta=AGENTS.md` devuelve las mismas 2 herramientas y el contenido de AGENTS.md. Abrir la URL en el navegador da 404: un servidor MCP no es una página web, solo responde en `/mcp` a un cliente MCP.
+
+  ![Servidor MCP por HTTP](img/s3-05-http.png)
+
+- Error que tuve y cómo lo resolví:
+- Qué corregí de lo que propuso el agente:
