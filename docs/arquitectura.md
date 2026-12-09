@@ -1,6 +1,6 @@
 # Arquitectura · CaféDMC
 
-Diagramas C4 (niveles 1 y 2) del sistema de pedidos. Stack según [ADR-0001](adr/0001-stack.md).
+Diagramas C4 (niveles 1 y 2) y modelo entidad-relación del sistema de pedidos. Stack según [ADR-0001](adr/0001-stack.md).
 
 ## 1. Contexto (C4 nivel 1)
 
@@ -49,4 +49,50 @@ flowchart LR
     agente -->|"herramientas"| mcp
     mcp -->|"solo lectura"| db
     mcp -->|"escrituras HTTP"| api
+```
+
+## 3. Modelo entidad-relación
+
+Esquema en [`db/schema.sql`](../db/schema.sql). Catálogo: `categorias`, `productos`.
+Pedidos: `clientes`, `pedidos`, `detalle_pedido`. `detalle_pedido.precio_unitario`
+guarda el precio del momento de la compra.
+
+```mermaid
+erDiagram
+    categorias ||--o{ productos : agrupa
+    productos ||--o{ detalle_pedido : aparece_en
+    clientes ||--o{ pedidos : hace
+    pedidos ||--|{ detalle_pedido : contiene
+
+    categorias {
+        int id PK
+        text nombre UK
+    }
+    productos {
+        int id PK
+        text nombre UK
+        int categoria_id FK
+        real precio "CHECK > 0"
+        int stock "CHECK >= 0"
+        int activo "CHECK 0 o 1"
+    }
+    clientes {
+        int id PK
+        text nombre
+        text email UK
+    }
+    pedidos {
+        int id PK
+        int cliente_id FK
+        text fecha
+        text estado "pendiente, pagado, entregado, anulado"
+        real total
+    }
+    detalle_pedido {
+        int id PK
+        int pedido_id FK
+        int producto_id FK
+        int cantidad "CHECK > 0"
+        real precio_unitario
+    }
 ```

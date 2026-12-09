@@ -15,3 +15,55 @@
 
 - Error que tuve y cómo lo resolví: Python del sistema era 3.9.6. El Python 3.12 de Homebrew falló al instalar Poetry (`Symbol not found: _XML_SetAllocTrackerActivationThreshold` en pyexpat, incompatible con el libexpat de macOS 26.2). Lo resolví instalando Python 3.12 autocontenido con `uv python install 3.12` y usando ese Python para el instalador de Poetry y para crear `.venv`.
 - Qué corregí de lo que propuso el agente:
+
+## Sesión 2 · 2026-12-09
+- Captura: modelo de datos propuesto por el agente (paso 2) → propuso `pedido_items`, dinero en céntimos, sin guardar el total y `UNIQUE(pedido_id, producto_id)`. Para seguir el taller usé el esquema de referencia del curso (`detalle_pedido`, `REAL`, `pedidos.total`).
+
+  ![Modelo de datos propuesto por el agente](img/s2-01-modelo-agente.png)
+
+- Captura: salida de `crear_db.py` → 3 categorías, 8 productos, 3 clientes, 4 pedidos y 6 líneas de detalle en `data/cafe.db`.
+
+  ![Salida de crear_db.py](img/s2-02-crear-db.png)
+
+- Captura: `/docs` con un pedido creado (201) y uno rechazado (409) → `POST /pedidos` con 1 espresso devolvió 201 (total 7). Dos pedidos de 15 tortas (stock 20): el primero 201 y el segundo 409 «Stock insuficiente para producto 8».
+
+  ![POST /pedidos con 201](img/s2-03-docs-201.png)
+
+  ![POST /pedidos con 409](img/s2-04-docs-409.png)
+
+- Captura: `poetry run pytest -q` → 7 passed (las 7 pruebas de `tests/test_api.py`).
+
+  ![pytest 7 passed](img/s2-05-pytest.png)
+
+- Captura: pantalla Streamlit → tabla de productos desde la API y pedido #7 creado desde el formulario (cliente 2, 2 Latte, total S/ 22.00).
+
+  ![Pantalla Streamlit con pedido creado](img/s2-06-streamlit.png)
+
+- Riesgos que señaló el agente (paso 10), revisando `app/pedidos.py` y `app/catalogo.py` contra AGENTS.md:
+
+  | # | Riesgo | Dónde | Decisión |
+  |---|---|---|---|
+  | 1 | Concurrencia: el stock se valida fuera de la transacción; dos pedidos simultáneos por la última unidad terminan en 500 (CHECK) o en "database is locked" | `pedidos.py:17-24, 35` | Acepto en el MVP: corre en una laptop con un solo usuario. Corregir antes de tener varios usuarios. |
+  | 2 | Mismo producto en dos líneas: cada línea se valida por separado contra el stock inicial y el UPDATE revienta con 500 en vez de 409 | `pedidos.py:16-24` | Corregir: puede pasar con un solo usuario y responde 500 en vez de 409. |
+  | 3 | Sin autenticación ni control de dueño: cualquiera crea pedidos para cualquier `cliente_id` y lee pedidos ajenos probando ids correlativos | `pedidos.py:10, 40` | Acepto en el MVP: la API es local. Revisar si se expone en una red. |
+  | 4 | Dinero en `float`/`REAL`: `SUM(cantidad × precio_unitario)` puede no cuadrar con `pedidos.total` | `pedidos.py:14, 25-29, 34` | Acepto en el MVP (el curso lo acepta por simplicidad). Mejora futura: guardar céntimos. |
+  | 5 | El contexto pedidos lee y modifica `productos`, tabla del catálogo: la regla de stock queda repartida en dos módulos | `pedidos.py:18, 35` | Acepto y lo documento: monolito modular; quién es dueño del stock va en una ADR. |
+
+  Corrección propuesta por el agente para 1 y 2: sumar cantidades por producto, `UPDATE … WHERE id = ? AND stock >= ?` dentro de la transacción, 409 si `rowcount == 0`, y `BEGIN IMMEDIATE`.
+
+  Lo que verifiqué de su respuesta: afirmó que "los cuatro endpoints tienen pruebas" y citó `tests/test_pedidos.py`, un archivo que ya no existe (eliminé las pruebas extra que había generado para quedarme con las 7 del curso). En `tests/test_api.py`, `GET /pedidos/{id}` no tiene prueba.
+
+- Error que tuve y cómo lo resolví:
+- Qué corregí de lo que propuso el agente:
+
+### Sesión 2 · Aplica (banco de ejercicios)
+- **2.1 Endpoint de cliente:** `GET /clientes/{cliente_id}` en el módulo nuevo `app/clientes.py` (modelo `Cliente`, consulta parametrizada, 404 si no existe). Pruebas: 200 y 404.
+- **2.2 Códigos HTTP desde `/docs`:** _(pendiente: capturas manuales)_
+- **2.3 Cambio de estado:** `PATCH /pedidos/{id}/estado` con `TRANSICIONES` en `app/pedidos.py`. Permitidas: pendiente→pagado, pagado→entregado, pendiente→anulado y pagado→anulado; cualquier otra devuelve 409. Un estado fuera de la lista devuelve 422 (lo valida Pydantic con `Literal`). Escribí primero las pruebas: 12 de 15 fallaron antes de implementar; las 3 que pasaban eran casos 404 que daban 404 solo porque la ruta aún no existía.
+- **2.4 Historial en la pantalla:** `GET /clientes/{id}/pedidos` y sección «Mis pedidos» en Streamlit (solo llama a la API).
+- **2.5 EXPLAIN QUERY PLAN:**
+  - (a) Productos de una categoría: `SEARCH c USING COVERING INDEX sqlite_autoindex_categorias_1 (nombre=?)` y `SEARCH p USING INDEX idx_productos_categoria (categoria_id=?)`. Ya usaba índices.
+  - (b) Pedidos por estado, antes: `SCAN pedidos` (recorre toda la tabla).
+  - Agregué `idx_pedidos_estado` en `db/schema.sql`. Después: `SEARCH pedidos USING INDEX idx_pedidos_estado (estado=?)`.
+- **2.6 Microservicio de catálogo:** no aplicado.
+- Resultado: `poetry run pytest -q` → 22 passed (7 del curso + 15 de los ejercicios); `ruff check` sin errores.

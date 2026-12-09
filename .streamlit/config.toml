@@ -1,0 +1,11 @@
+# Tema minimalista de CaféDMC (tonos café sobre fondo claro)
+[theme]
+base = "light"
+primaryColor = "#6F4E37"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F6F3F0"
+textColor = "#2B2B2B"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"

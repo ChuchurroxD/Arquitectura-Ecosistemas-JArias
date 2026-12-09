@@ -8,13 +8,17 @@ API FastAPI + pantalla Streamlit + base SQLite, gestionado con Poetry (`package-
 - Instalar: `poetry install`
 - Pruebas: `poetry run pytest -q`
 - Estilo: `poetry run ruff check .`
+- Crear la base con datos de prueba: `poetry run python scripts/crear_db.py` (`--reset` la borra y la recrea)
+- Levantar la API: `poetry run uvicorn app.main:app --reload` → http://127.0.0.1:8000/docs
+- Levantar la pantalla (con la API corriendo, en otra terminal): `poetry run streamlit run ui/streamlit_app.py` → http://localhost:8501
 - Ejecuta todo con `poetry run …`; no actives el entorno a mano ni uses `pip`.
 
 ## 3. Arquitectura
-- `app/` — código de la aplicación (API FastAPI).
-- `tests/` — pruebas con pytest.
-- `scripts/` — utilidades de soporte.
-- `db/` — esquema de la base de datos SQLite.
+- `app/` — API FastAPI (monolito modular): `main.py`, `catalogo.py`, `pedidos.py` y `clientes.py` (un router por contexto), `modelos.py` (contratos Pydantic), `db.py` (conexión).
+- `ui/` — pantalla Streamlit; solo llama a la API, nunca abre la base.
+- `tests/` — pruebas con pytest; usan una base temporal (`CAFE_DB`).
+- `scripts/` — utilidades de soporte (`crear_db.py`).
+- `db/` — esquema de la base de datos SQLite (`schema.sql`).
 - `docs/adr/` — decisiones de arquitectura (ADR), numeradas.
 - `docs/` — arquitectura, diagramas y bitácora.
 
