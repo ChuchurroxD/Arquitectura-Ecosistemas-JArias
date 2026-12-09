@@ -14,7 +14,7 @@
   ![Diagramas C4 renderizados](img/s1-03-diagrama-c4.png)
 
 - Error que tuve y cómo lo resolví: Python del sistema era 3.9.6. El Python 3.12 de Homebrew falló al instalar Poetry (`Symbol not found: _XML_SetAllocTrackerActivationThreshold` en pyexpat, incompatible con el libexpat de macOS 26.2). Lo resolví instalando Python 3.12 autocontenido con `uv python install 3.12` y usando ese Python para el instalador de Poetry y para crear `.venv`.
-- Qué corregí de lo que propuso el agente:
+- Qué corregí de lo que propuso el agente: al preguntarle dónde van las reglas de negocio, el agente propuso crear la ADR-0001 sobre ese tema. No lo acepté: la ADR-0001 del curso es la del stack tecnológico. La escribí con ese contenido y dejé la decisión sobre las reglas de negocio para una ADR posterior.
 
 ## Sesión 2 · 2026-12-09
 - Captura: modelo de datos propuesto por el agente (paso 2) → propuso `pedido_items`, dinero en céntimos, sin guardar el total y `UNIQUE(pedido_id, producto_id)`. Para seguir el taller usé el esquema de referencia del curso (`detalle_pedido`, `REAL`, `pedidos.total`).
@@ -54,7 +54,12 @@
   Lo que verifiqué de su respuesta: afirmó que "los cuatro endpoints tienen pruebas" y citó `tests/test_pedidos.py`, un archivo que ya no existe (eliminé las pruebas extra que había generado para quedarme con las 7 del curso). En `tests/test_api.py`, `GET /pedidos/{id}` no tiene prueba.
 
 - Error que tuve y cómo lo resolví:
+  1. Ejecuté `poetry run python scripts/crear_db.py:` con dos puntos al final y Python respondió `No such file or directory`. Lo corregí quitando los dos puntos.
+  2. Streamlit mostró «No se pudo conectar con la API» porque había cerrado la terminal de uvicorn. Lo resolví levantando la API en una terminal y Streamlit en otra, las dos al mismo tiempo.
 - Qué corregí de lo que propuso el agente:
+  1. En el modelo de datos propuso `pedido_items`, dinero en céntimos, no guardar el total y `UNIQUE(pedido_id, producto_id)`. Usé el esquema del curso (`detalle_pedido`, `REAL`, `pedidos.total`) porque la API y las pruebas dependen de él. Su idea de los céntimos la anoté como mejora futura.
+  2. Generó 4 archivos de pruebas extra que no pedí. Los eliminé para quedarme con las pruebas del curso.
+  3. En la revisión del paso 10 afirmó que todos los endpoints tenían prueba y citó `tests/test_pedidos.py`, un archivo que ya no existía. Lo verifiqué y `GET /pedidos/{id}` no tenía prueba.
 
 ### Sesión 2 · Aplica (banco de ejercicios)
 - **2.1 Endpoint de cliente:** `GET /clientes/{cliente_id}` en el módulo nuevo `app/clientes.py` (modelo `Cliente`, consulta parametrizada, 404 si no existe). Pruebas: 200 y 404.
@@ -88,4 +93,6 @@
   ![Servidor MCP por HTTP](img/s3-05-http.png)
 
 - Error que tuve y cómo lo resolví:
-- Qué corregí de lo que propuso el agente:
+  1. En la pantalla de aprobación del servidor MCP, la opción seleccionada por defecto era «Continue without using this MCP server»; si pulsaba Enter lo rechazaba. Elegí «Use this MCP server» (solo este servidor, no los futuros).
+  2. Abrí `http://127.0.0.1:8765` en el navegador y obtuve 404. Un servidor MCP no es una página web: solo responde en `/mcp` a un cliente MCP. Lo probé con `probar_mcp.py` contra esa URL.
+- Qué corregí de lo que propuso el agente: no tuve que corregir el resultado. Le pedí explícitamente que usara `cafe-archivos` en lugar de sus herramientas propias de lectura, y comprobé en la interfaz que las 3 llamadas fueron a `cafe-archivos` y que `.env` fue bloqueado por el servidor.
