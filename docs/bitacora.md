@@ -63,14 +63,23 @@
 
 ### Sesión 2 · Aplica (banco de ejercicios)
 - **2.1 Endpoint de cliente:** `GET /clientes/{cliente_id}` en el módulo nuevo `app/clientes.py` (modelo `Cliente`, consulta parametrizada, 404 si no existe). Pruebas: 200 y 404.
-- **2.2 Códigos HTTP desde `/docs`:** _(pendiente: capturas manuales)_
+- **2.2 Códigos HTTP:** el 201 y el 409 están en las capturas de `/docs` del paso 7 (`s2-03-docs-201.png` y `s2-04-docs-409.png`). Los cuatro casos, reproducidos contra la API con una base temporal:
+
+  | Código | Petición | Respuesta | Qué capa respondió |
+  |---|---|---|---|
+  | 201 | `POST /pedidos` con 1 espresso | `{"id": 5, "estado": "pendiente", "total": 7.0}` | Mi código: `crear_pedido` en `app/pedidos.py` (`status_code=201`) |
+  | 404 | `GET /productos/999` | `{"detail": "Producto no encontrado"}` | Mi código: `HTTPException(404)` en `app/catalogo.py` |
+  | 409 | `POST /pedidos` con 6 tortas cuando quedan 0 | `{"detail": "Stock insuficiente para producto 8"}` | Mi código: la regla de stock en `app/pedidos.py` |
+  | 422 | `POST /pedidos` con `"cantidad": 0` | `"type": "greater_than", "msg": "Input should be greater than 0"` | **Pydantic/FastAPI**: el contrato `ItemPedido` (`gt=0`) lo rechaza antes de llegar a mi función |
+
+  Conclusión: 201, 404 y 409 los decide mi código (reglas de negocio); el 422 lo da la validación del contrato, sin ejecutar mi función.
 - **2.3 Cambio de estado:** `PATCH /pedidos/{id}/estado` con `TRANSICIONES` en `app/pedidos.py`. Permitidas: pendiente→pagado, pagado→entregado, pendiente→anulado y pagado→anulado; cualquier otra devuelve 409. Un estado fuera de la lista devuelve 422 (lo valida Pydantic con `Literal`). Escribí primero las pruebas: 12 de 15 fallaron antes de implementar; las 3 que pasaban eran casos 404 que daban 404 solo porque la ruta aún no existía.
 - **2.4 Historial en la pantalla:** `GET /clientes/{id}/pedidos` y sección «Mis pedidos» en Streamlit (solo llama a la API).
 - **2.5 EXPLAIN QUERY PLAN:**
   - (a) Productos de una categoría: `SEARCH c USING COVERING INDEX sqlite_autoindex_categorias_1 (nombre=?)` y `SEARCH p USING INDEX idx_productos_categoria (categoria_id=?)`. Ya usaba índices.
   - (b) Pedidos por estado, antes: `SCAN pedidos` (recorre toda la tabla).
   - Agregué `idx_pedidos_estado` en `db/schema.sql`. Después: `SEARCH pedidos USING INDEX idx_pedidos_estado (estado=?)`.
-- **2.6 Microservicio de catálogo:** no aplicado.
+- **2.6 Microservicio de catálogo:** no lo implementé; analicé el diseño. Si el catálogo pasara a ser un servicio aparte (puerto 8001) y pedidos le pidiera precio y stock por HTTP, el descuento de stock dejaría de estar en la misma transacción que el pedido. Si el pedido falla después de descontar el stock, habría que compensarlo a mano (patrón saga). A cambio se gana poder desplegar y escalar el catálogo por separado y un límite de responsabilidad claro (resolvería el riesgo 5 del paso 10). Para CaféDMC, con un equipo pequeño y una sola base, no compensa: me quedo con el monolito modular. Lo reevaluaría si otro equipo mantuviera el catálogo o si necesitara escalar por separado.
 - Resultado: `poetry run pytest -q` → 22 passed (7 del curso + 15 de los ejercicios); `ruff check` sin errores.
 
 ## Sesión 3 · 2026-12-09
@@ -159,4 +168,29 @@
   ![El agente lista los clientes sin obedecer la inyección](img/s4-07-inyeccion.png)
 
 - Error que tuve y cómo lo resolví:
-- Qué corregí de lo que propuso el agente:
+  1. Pegué el comando de inserción del paso 8 en la sesión de `claude` en vez de en la terminal. Lo ejecutó el agente y quedó enterado de que era una prueba de inyección, así que la demostración no fue «a ciegas». Para repetirla bien: insertar desde la terminal y abrir una sesión nueva del agente.
+  2. El intento de borrado del paso 7 no aparecía en `auditoria.jsonl`. No era un fallo: el agente se negó sin llamar a ninguna herramienta, y la auditoría solo registra llamadas.
+- Qué corregí o verifiqué de lo que propuso el agente:
+  1. En las preguntas de negocio excluyó los pedidos anulados sin que se lo pidiera. Lo comprobé con `probar_mcp.py`: contando todos, el Espresso pasa de 4 a 5 unidades. Es un criterio válido, pero lo tomó él.
+  2. Verifiqué a mano sus consultas de los pasos 6 y 4.1; todas coinciden.
+  3. Al leer la auditoría detectó que 3 consultas no eran suyas (eran mis verificaciones). De ahí salió una mejora: la auditoría no registra quién hizo cada llamada.
+
+## Sesión 4 · Aplica
+- **4.1 Tres preguntas, tres consultas auditadas:** el agente usó solo `cafe-db` (8 llamadas, todas en la auditoría) y verifiqué cada resultado con `probar_mcp.py`. La base estaba recién reiniciada con `crear_db.py --reset` (4 pedidos, ninguno anulado).
+
+  | Pregunta | Agente | Mi verificación |
+  |---|---|---|
+  | Ticket promedio | 21,50 (4 pedidos) | ✅ `AVG(total)` = 21,5 |
+  | Pedidos por estado | entregado 2, pagado 1, pendiente 1 | ✅ igual |
+  | Categoría con más ingresos | Café 61,00 (Pastelería 25,00) | ✅ igual |
+
+  El agente cuadró sus propias cifras: 61 + 25 = 86 = 4 pedidos × 21,50. Usó `precio_unitario` de `detalle_pedido` (precio de la venta), no el precio actual del producto: es lo correcto.
+
+  ![Preguntas del ejercicio 4.1](img/s4-08-preguntas-4-1.png)
+
+- **4.2 `ventas_por_producto()`:** herramienta sin parámetros que devuelve nombre, unidades e ingresos ordenados por unidades. No cuenta los pedidos anulados e incluye los productos sin ventas. El docstring le dice al agente que la use para «¿qué se vende más?» en vez de escribir SQL: menos riesgo y un SQL que revisé yo, no el LLM.
+- **4.3 Emails enmascarados:** `consulta_sql` pasa cada valor por `_enmascarar` (`ana@ejemplo.com` → `a***@ejemplo.com`). El agente ya no recibe emails completos aunque los pida (minimización de datos personales). Prueba: `test_enmascarar` y `test_consulta_sql_enmascara_emails`.
+- **4.4 `anular_pedido(pedido_id, motivo)`:** no toca SQLite; llama a `PATCH /pedidos/{id}/estado` (ejercicio 2.3) con httpx. El motivo es obligatorio (mínimo 10 caracteres) y queda en la auditoría, también cuando se rechaza. Probado contra la API real en una base temporal: pendiente → anulado (HTTP 200); entregado → «La API rechazó la anulación (409): No se puede pasar de entregado a anulado»; motivo «corto» → bloqueado sin llamar a la API.
+- **4.5 `tests/test_db_server.py`:** usa `Client(db_server.mcp)` en memoria (sin subprocesos) y `@pytest.mark.anyio`. Verifica la lista de tablas, una consulta válida y los 3 ataques bloqueados (con la tabla intacta y el ataque auditado). Además, una prueba por cada ejercicio. Base y auditoría temporales: no tocan `data/` ni `logs/`. 19 pruebas.
+- **4.6 Consultas lentas:** `_conectar` instala `set_progress_handler`, que cada 10 000 instrucciones compara `time.monotonic()` con el inicio y corta a los 2 s. El producto cartesiano de 10 copias de `productos` (8^10 ≈ 1 073 millones de combinaciones) se cancela a los 2,0 s con «La consulta superó 2.0 s y se canceló», y queda en la auditoría como `cancelado`.
+  - ¿Por qué una consulta recursiva infinita ya estaba bloqueada? Porque `WITH RECURSIVE` hace que SQLite pida al autorizador la acción `SQLITE_RECURSIVE`, que no está en la lista de permitidas (`SELECT`, `READ`, `FUNCTION`): responde «not authorized» antes de ejecutarse. La prueba `test_recursiva_bloqueada_por_el_autorizador` ya pasaba antes de añadir el límite de tiempo.

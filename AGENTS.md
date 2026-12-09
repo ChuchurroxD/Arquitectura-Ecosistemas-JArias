@@ -35,6 +35,6 @@ API FastAPI + pantalla Streamlit + base SQLite, gestionado con Poetry (`package-
 
 ## 6. Herramientas MCP
 - cafe-archivos: lista, lee, cuenta líneas y busca texto (sin .env/.git/data); resource `adr://lista`; solo escribe notas nuevas en `docs/notas/` (`guardar_nota`).
-- cafe-db: consultas SELECT (máx. 50 filas), esquema en `esquema://cafe`, crear_pedido vía API (requiere uvicorn). Todo queda en `logs/auditoria.jsonl`.
+- cafe-db: consultas SELECT (máx. 50 filas, 2 s, emails enmascarados), `ventas_por_producto`, esquema en `esquema://cafe`; `crear_pedido` y `anular_pedido` (motivo ≥ 10 caracteres) vía API (requiere uvicorn). Todo queda en `logs/auditoria.jsonl`.
 - Probar sin agente: `poetry run python scripts/probar_mcp.py mcp_servers/<servidor>.py`
 - Regenerar configuración: `poetry run python scripts/configurar_mcp.py`

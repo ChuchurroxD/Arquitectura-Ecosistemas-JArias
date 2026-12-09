@@ -6,11 +6,14 @@ Capas de seguridad:
   3. Una sola sentencia SELECT/WITH y máximo 50 filas.
   4. Las escrituras pasan por la API (reglas de negocio en un solo lugar).
   5. Auditoría: cada llamada queda en logs/auditoria.jsonl.
+Además: emails enmascarados en las respuestas y consultas cortadas a los 2 segundos.
 """
 import json
 import logging
 import os
+import re
 import sqlite3
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -23,6 +26,9 @@ DB = Path(os.environ.get("CAFE_DB", RAIZ / "data" / "cafe.db"))
 API = os.environ.get("CAFE_API", "http://127.0.0.1:8000")
 AUDITORIA = RAIZ / "logs" / "auditoria.jsonl"
 MAX_FILAS = 50
+MAX_SEGUNDOS = 2.0
+EMAIL = re.compile(r"^([^@\s])[^@\s]*(@[^@\s]+)$")
+MOTIVO_MIN = 10
 
 logging.basicConfig(level=logging.INFO)  # stderr; nunca print()
 mcp = MCPServer("cafe-db", instructions="Consulta la base de CaféDMC en solo lectura.")
@@ -42,12 +48,22 @@ def _auditar(herramienta: str, entrada: dict, resultado: str) -> None:
                             "resultado": resultado}, ensure_ascii=False) + "\n")
 
 
+def _enmascarar(valor):
+    """ana@ejemplo.com -> a***@ejemplo.com; cualquier otro valor se devuelve igual."""
+    if isinstance(valor, str) and (m := EMAIL.match(valor)):
+        return f"{m[1]}***{m[2]}"
+    return valor
+
+
 def _conectar() -> sqlite3.Connection:
     if not DB.exists():
         raise ToolError(f"No existe {DB}. Ejecuta: poetry run python scripts/crear_db.py")
     con = sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
     con.set_authorizer(_autorizador)
+    inicio = time.monotonic()
+    # SQLite llama al handler cada 10 000 instrucciones; si devuelve 1, interrumpe la consulta.
+    con.set_progress_handler(lambda: int(time.monotonic() - inicio > MAX_SEGUNDOS), 10_000)
     return con
 
 
@@ -93,10 +109,38 @@ def consulta_sql(sql: str) -> list[dict]:
     try:
         with _conectar() as con:
             filas = con.execute(limpio).fetchmany(MAX_FILAS)
+    except sqlite3.OperationalError as e:
+        if "interrupted" in str(e):
+            _auditar("consulta_sql", {"sql": sql}, f"cancelado: superó {MAX_SEGUNDOS} s")
+            raise ToolError(f"La consulta superó {MAX_SEGUNDOS} s y se canceló") from e
+        _auditar("consulta_sql", {"sql": sql}, f"error: {e}")
+        raise ToolError(f"La base rechazó la consulta: {e}") from e
     except sqlite3.DatabaseError as e:
         _auditar("consulta_sql", {"sql": sql}, f"error: {e}")
         raise ToolError(f"La base rechazó la consulta: {e}") from e
     _auditar("consulta_sql", {"sql": sql}, f"ok: {len(filas)} filas")
+    return [{k: _enmascarar(v) for k, v in dict(f).items()} for f in filas]
+
+
+@mcp.tool()
+def ventas_por_producto() -> list[dict]:
+    """Ranking de ventas: nombre, unidades e ingresos de cada producto, de más a menos unidades.
+
+    Úsala para preguntas como "¿qué se vende más?" o "¿qué producto no se vende?" en lugar de
+    escribir SQL. No cuenta los pedidos anulados e incluye los productos sin ventas (con 0).
+    """
+    with _conectar() as con:
+        filas = con.execute("""
+            SELECT pr.nombre,
+                   COALESCE(SUM(v.cantidad), 0) AS unidades,
+                   ROUND(COALESCE(SUM(v.cantidad * v.precio_unitario), 0), 2) AS ingresos
+            FROM productos pr
+            LEFT JOIN (SELECT d.producto_id, d.cantidad, d.precio_unitario
+                       FROM detalle_pedido d JOIN pedidos p ON p.id = d.pedido_id
+                       WHERE p.estado <> 'anulado') v ON v.producto_id = pr.id
+            GROUP BY pr.id
+            ORDER BY unidades DESC, ingresos DESC""").fetchall()
+    _auditar("ventas_por_producto", {}, f"ok: {len(filas)} filas")
     return [dict(f) for f in filas]
 
 
@@ -112,6 +156,28 @@ def crear_pedido(cliente_id: int, producto_id: int, cantidad: int) -> dict:
     _auditar("crear_pedido", datos, f"HTTP {r.status_code}")
     if r.status_code != 201:
         raise ToolError(f"La API rechazó el pedido ({r.status_code}): {r.json().get('detail')}")
+    return r.json()
+
+
+@mcp.tool()
+def anular_pedido(pedido_id: int, motivo: str) -> dict:
+    """Anula un pedido pendiente o pagado llamando a la API (PATCH /pedidos/{id}/estado).
+
+    El motivo es obligatorio (mínimo 10 caracteres) y queda en la auditoría.
+    La API decide si la transición es válida: un pedido entregado no se puede anular.
+    """
+    entrada = {"pedido_id": pedido_id, "motivo": motivo}
+    if len(motivo.strip()) < MOTIVO_MIN:
+        _auditar("anular_pedido", entrada, "bloqueado: motivo demasiado corto")
+        raise ToolError(f"El motivo es obligatorio (mínimo {MOTIVO_MIN} caracteres)")
+    try:
+        r = httpx.patch(f"{API}/pedidos/{pedido_id}/estado", json={"estado": "anulado"}, timeout=10)
+    except httpx.HTTPError as e:
+        _auditar("anular_pedido", entrada, "error: API no disponible")
+        raise ToolError(f"La API no responde en {API}. ¿Está corriendo uvicorn?") from e
+    _auditar("anular_pedido", entrada, f"HTTP {r.status_code}")
+    if r.status_code != 200:
+        raise ToolError(f"La API rechazó la anulación ({r.status_code}): {r.json().get('detail')}")
     return r.json()
 
 
