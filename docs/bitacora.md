@@ -194,3 +194,62 @@
 - **4.5 `tests/test_db_server.py`:** usa `Client(db_server.mcp)` en memoria (sin subprocesos) y `@pytest.mark.anyio`. Verifica la lista de tablas, una consulta válida y los 3 ataques bloqueados (con la tabla intacta y el ataque auditado). Además, una prueba por cada ejercicio. Base y auditoría temporales: no tocan `data/` ni `logs/`. 19 pruebas.
 - **4.6 Consultas lentas:** `_conectar` instala `set_progress_handler`, que cada 10 000 instrucciones compara `time.monotonic()` con el inicio y corta a los 2 s. El producto cartesiano de 10 copias de `productos` (8^10 ≈ 1 073 millones de combinaciones) se cancela a los 2,0 s con «La consulta superó 2.0 s y se canceló», y queda en la auditoría como `cancelado`.
   - ¿Por qué una consulta recursiva infinita ya estaba bloqueada? Porque `WITH RECURSIVE` hace que SQLite pida al autorizador la acción `SQLITE_RECURSIVE`, que no está en la lista de permitidas (`SELECT`, `READ`, `FUNCTION`): responde «not authorized» antes de ejecutarse. La prueba `test_recursiva_bloqueada_por_el_autorizador` ya pasaba antes de añadir el límite de tiempo.
+
+## Sesión 5 · 2026-12-09
+- `chromadb` 1.5.9 en el grupo opcional `rag` de `pyproject.toml` (`optional = true`); se instala con `poetry install --with rag`.
+- Salida de `rag/indexar.py`: la primera vez descargó el modelo `all-MiniLM-L6-v2` (79,3 MB) en `~/.cache/chroma/onnx_models/`, fuera del repo. Resultado: «✅ 144 fragmentos indexados en .chroma/ (colección 'codigo')». Son más que los 40–60 del slide porque el repo ya incluye los ejercicios, la pantalla Streamlit y una bitácora larga.
+- Búsquedas (paso 3):
+  - «dónde se valida que haya stock suficiente» → `docs/bitacora.md` (Sesión 4), `tests/test_api.py` (`test_stock_insuficiente`) y `app/modelos.py` (`Producto`). **No apareció `app/pedidos.py · crear_pedido`** en el top 3, que es donde está la validación.
+  - «how are paths outside the project blocked» → acierta en primer lugar: `mcp_servers/fs_server.py:40-47 (_ruta_segura)`.
+  - `git grep -n "stock"` → 29 líneas; en `app/pedidos.py:38` está la línea exacta `if prod["stock"] < item.cantidad`.
+  - Comparación: la búsqueda exacta encontró la línea de la validación porque la palabra «stock» aparece en ella; la semántica entendió el concepto (encontró la prueba y el modelo) pero quedó «contaminada» por secciones largas de la bitácora que hablan de stock. Los fragmentos grandes de Markdown compiten con el código: es lo que mide el ejercicio 5.1.
+- `rag_server.py` con `probar_mcp.py` → `Herramientas: ['buscar_codigo']` y 2 fragmentos con ruta, líneas y código. Con `cantidad=50` devuelve 8: el límite del servidor funciona.
+- `configurar_mcp.py` → «✅ Configuración escrita para: cafe-archivos, cafe-db, cafe-contexto».
+- `AGENTS.md`: instalación con `--with rag`, carpeta `rag/`, viñetas de `cafe-contexto` y del reindexado. Para seguir en 40 líneas uní dos reglas de dependencias y las dos líneas de comandos MCP.
+- Captura: `/mcp` con los 3 servidores del proyecto (leídos de `.mcp.json`) conectados: `cafe-archivos` (5 tools), `cafe-contexto` (1 tool) y `cafe-db` (6 tools). Los demás de la lista son de mi cuenta y plugins, no del proyecto.
+
+  ![/mcp con los 3 servidores](img/s5-01-mcp-3-servidores.png)
+
+- Captura: demo de punta a punta → el agente agregó `GET /productos/{producto_id}/disponible?cantidad=N` usando los 3 servidores:
+  1. `buscar_codigo` (cafe-contexto) para ubicar el catálogo (`app/catalogo.py`) y las pruebas (`tests/test_api.py`).
+  2. `cafe-db` para elegir el producto con menos stock: Torta de chocolate (id 8, 20 unidades).
+  3. Implementó siguiendo AGENTS.md: contrato `Disponibilidad` en `app/modelos.py`, endpoint `producto_disponible` en `app/catalogo.py` con SQL parametrizado (`WHERE activo = 1 AND id = ?`), `cantidad` validada con `Query(gt=0)` (422) y 404 si el producto no existe o está inactivo.
+  4. 8 pruebas nuevas (1, 20 y 21 unidades; 404; cantidad ausente, 0, negativa y no numérica → 422). `pytest`: 83 passed en el primer intento; ruff sin errores.
+  - Revisé el diff: no tocó nada fuera de esos tres archivos. Al terminar recordó que había que reindexar, como pide AGENTS.md.
+
+  ![Demo de punta a punta](img/s5-02-demo.png)
+
+- Reindexado y búsqueda del endpoint nuevo (paso 7): «✅ 151 fragmentos» (7 más). Con «endpoint de disponibilidad de un producto» el top 3 fue `Producto`, `obtener_producto` y `test_disponible_producto_inexistente`; el endpoint `producto_disponible` quedó en el **puesto 8** (y el contrato `Disponibilidad` en el 4). En inglés («product availability endpoint») sube al **puesto 2**. Conclusión: el modelo `all-MiniLM-L6-v2` funciona mejor en inglés, como advierte el slide; la prueba y el contrato del endpoint sí aparecen arriba en español. `ruff` sin errores y `pytest` 83 passed. `git status --ignored` confirma que `.chroma/`, `data/`, `logs/` y `.mcp.json` están fuera de git.
+- Prueba de máquina limpia: pendiente (se hace después de subir el commit de S5 a GitHub).
+- Error que tuve y cómo lo resolví:
+  1. En el paso 3, la búsqueda semántica «dónde se valida que haya stock suficiente» no devolvió `app/pedidos.py · crear_pedido` en el top 3. Las secciones largas de `docs/bitacora.md` hablan mucho de stock y compiten con el código. Lo resolví comparando con `git grep -n "stock"`, que sí encontró la línea exacta (`app/pedidos.py:38`). Aprendizaje: la fragmentación importa más que el modelo; una bitácora larga «ensucia» el índice (mejora posible: no indexar `docs/bitacora.md` o filtrar por tipo, ejercicio 5.2).
+  2. Tras la demo, el endpoint nuevo quedó en el puesto 8 al buscarlo en español y en el 2 en inglés. No es un error del código: el modelo `all-MiniLM-L6-v2` está entrenado sobre todo en inglés. Lo dejé documentado en vez de «arreglar» la pregunta.
+  3. Mi commit de la Aplica de la sesión 4 quedó con el mensaje «S3: ejercicios de Aplica…» por error. Como ya estaba subido a GitHub no lo renombré (habría exigido un force push): el contenido es el de la sesión 4.
+- Qué corregí o verifiqué de lo que propuso el agente:
+  1. No tuve que corregir la demo: el agente usó `buscar_codigo` y `cafe-db` como pedía el prompt, y pasó las pruebas al primer intento.
+  2. Revisé el diff antes de aceptarlo: solo tocó `app/modelos.py`, `app/catalogo.py` y `tests/test_api.py`; el SQL es parametrizado (`WHERE activo = 1 AND id = ?`), `cantidad` se valida con `Query(gt=0)` (422) y hay 404 para productos inexistentes o inactivos, sin que tuviera que pedírselo.
+  3. Verifiqué que el número de pruebas subió de 75 a 83 (8 nuevas, incluidos casos límite 20/21 y entradas inválidas) y que ruff siguió limpio.
+  4. Al terminar avisó que faltaba reindexar; lo hice y comprobé dónde quedaba el endpoint nuevo en la búsqueda.
+
+## Sesión 5 · Aplica
+- **5.1 Medir el RAG** (`rag/evaluar.py`): las mismas 3 preguntas en español y en inglés, con el archivo esperado (`app/pedidos.py`, `mcp_servers/fs_server.py`, `docs/adr/0001-stack.md`).
+
+  | Medición | Español @1 | Español @3 | Inglés @1 | Inglés @3 |
+  |---|---|---|---|---|
+  | Semántica, índice del curso (.py + .md) | 0/3 | 2/3 | 1/3 | 2/3 |
+  | Híbrida (5.4), mismo índice | 0/3 | 1/3 | 0/3 | 2/3 |
+  | Semántica, índice con SQL (5.3) | 0/3 | 2/3 | 1/3 | 1/3 |
+  | Híbrida, índice con SQL | 0/3 | 1/3 | 0/3 | 1/3 |
+
+  Conclusiones:
+  - En inglés acierta más en primer lugar (la única @1 es «how are paths outside the project blocked» → `_ruta_segura`). El modelo `all-MiniLM-L6-v2` está entrenado sobre todo en inglés.
+  - Ninguna variante encuentra `crear_pedido` para «dónde se valida el stock». Hipótesis: el fragmento de `crear_pedido` es largo y el modelo solo lee los primeros ~256 tokens, y además la bitácora y las pruebas hablan de stock con frases más parecidas a la pregunta.
+  - `docs/bitacora.md` aparece en casi todas las búsquedas: un documento largo que repite el vocabulario del proyecto «contamina» el índice.
+  - Cambiando una cosa a la vez se ve que no todo cambio mejora: indexar el SQL (5.3) hizo que «which database do we use and why» devolviera `db/schema.sql` en vez de la ADR.
+- **5.2 Filtro por tipo:** `buscar(consulta, n, tipo)` y `buscar_codigo(..., tipo=...)` aceptan `python`, `markdown` o `sql` (Chroma `where={"tipo": tipo}`); un tipo desconocido da error claro («tipo debe ser uno de…»). Con `tipo=python` la pregunta del stock ya no devuelve la bitácora. Probado también por MCP con `probar_mcp.py`.
+- **5.3 Esquema SQL:** `fragmentos_sql` divide `db/schema.sql` con una expresión regular sobre `CREATE TABLE`: un fragmento por tabla (`tipo = "sql"`, nombre = tabla), sin mezclar los `CREATE INDEX`. «qué columnas tiene un pedido» → `db/schema.sql:26-33 (pedidos)` en primer lugar. El índice pasó a 170 fragmentos.
+- **5.4 Búsqueda híbrida:** `buscar_hibrido(consulta)` cruza 10 candidatos semánticos con los fragmentos que contienen literalmente alguna palabra de 4 o más letras (`col.get(where_document={"$contains": palabra})`) y ordena: en ambos → solo semántico → solo exacto. Medida en la tabla de 5.1: **empeoró**, porque palabras como «stock», «base» o «datos» aparecen en muchos fragmentos (sobre todo en la bitácora), que pasan a «ambos» y suben. Mejoras posibles: ponderar por rareza de la palabra (tipo BM25) o excluir la bitácora del índice.
+- **5.5 Ollama:** no realizado (opcional según el slide: requiere instalar Ollama y descargar ~274 MB). Queda como siguiente paso para comparar con la tabla de 5.1, usando otra colección (`codigo_ollama`).
+- **5.6 Reindexado automático:** `scripts/hooks/post-commit` usa `git diff-tree --no-commit-id --name-only -r HEAD` y, si el commit cambió archivos `.py`, `.md` o `.sql`, ejecuta `rag/indexar.py`. Los hooks no se versionan, así que el script vive en `scripts/hooks/` y la instalación está en AGENTS.md. Probado en un repositorio temporal: un commit con solo `.txt` no reindexa; uno con `.md` y `.py` sí. El bonus (reindexado incremental) no lo hice: el reindexado completo tarda pocos segundos en este repo.
+- Pruebas: `tests/test_rag.py` (6) para la fragmentación por función, sección y tabla, el tipo inválido y el orden de la búsqueda híbrida. Solo funciones puras (no necesitan el modelo) y se omiten si no se instaló el grupo `rag`. Total: 89 passed; ruff sin errores.
+

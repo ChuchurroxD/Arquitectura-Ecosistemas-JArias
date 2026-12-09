@@ -33,6 +33,25 @@ def test_producto_inexistente(cliente):
     assert cliente.get("/productos/999").status_code == 404
 
 
+# --- Disponibilidad de un producto ---
+# La torta (id 8) es el producto con menos stock: 20 unidades.
+
+@pytest.mark.parametrize("cantidad, disponible", [(1, True), (20, True), (21, False)])
+def test_producto_disponible(cliente, cantidad, disponible):
+    r = cliente.get("/productos/8/disponible", params={"cantidad": cantidad})
+    assert r.status_code == 200
+    assert r.json() == {"disponible": disponible, "stock": 20}
+
+
+def test_disponible_producto_inexistente(cliente):
+    assert cliente.get("/productos/999/disponible", params={"cantidad": 1}).status_code == 404
+
+
+@pytest.mark.parametrize("params", [{}, {"cantidad": 0}, {"cantidad": -3}, {"cantidad": "x"}])
+def test_disponible_cantidad_invalida(cliente, params):
+    assert cliente.get("/productos/8/disponible", params=params).status_code == 422
+
+
 def test_crear_pedido_calcula_total(cliente):
     r = cliente.post("/pedidos", json={"cliente_id": 1, "items": [
         {"producto_id": 1, "cantidad": 2}, {"producto_id": 7, "cantidad": 1}]})

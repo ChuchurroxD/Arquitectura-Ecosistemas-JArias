@@ -14,6 +14,11 @@ class Producto(BaseModel):
     stock: int
 
 
+class Disponibilidad(BaseModel):
+    disponible: bool
+    stock: int
+
+
 class ItemPedido(BaseModel):
     producto_id: int
     cantidad: int = Field(gt=0, le=20)
