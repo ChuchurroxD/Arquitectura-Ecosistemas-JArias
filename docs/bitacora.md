@@ -9,6 +9,9 @@
 
   ![Agente responde el comando de pruebas](img/s1-02-agente-pruebas.png)
 
-- Captura: diagrama de contenedores renderizado
+- Captura: diagrama de contenedores renderizado → `docs/arquitectura.md` en la vista previa de VS Code (extensión Markdown Preview Mermaid Support): C4 nivel 1 (contexto) y nivel 2 (contenedores).
+
+  ![Diagramas C4 renderizados](img/s1-03-diagrama-c4.png)
+
 - Error que tuve y cómo lo resolví: Python del sistema era 3.9.6. El Python 3.12 de Homebrew falló al instalar Poetry (`Symbol not found: _XML_SetAllocTrackerActivationThreshold` en pyexpat, incompatible con el libexpat de macOS 26.2). Lo resolví instalando Python 3.12 autocontenido con `uv python install 3.12` y usando ese Python para el instalador de Poetry y para crear `.venv`.
 - Qué corregí de lo que propuso el agente:
